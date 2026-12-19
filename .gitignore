@@ -1,3 +1,8 @@
-rust-bench/target/
-rattle-bench/bazel-*
+**/target/
+**/bazel-*
+**/MODULE.bazel.lock
+**/Cargo.lock
+**/.bazelrc
+**/.bazelversion
 *.log
+*-results.txt

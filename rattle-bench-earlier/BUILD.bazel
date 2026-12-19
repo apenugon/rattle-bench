@@ -1,0 +1,24 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "rattle_bench_earlier",
+    proved = False,
+    o3 = True,
+    whole_program = True,
+    fallback = False,
+    deps = [
+        "@rattle//library/std",
+        "@base64//:base64",
+        "@crc32//:crc32",
+        "@sha256//:sha256",
+        "@sha384//:sha384",
+        "@hmac//:hmac",
+        "@chacha20poly1305//:chacha20poly1305",
+        "@x25519//:x25519",
+        "@json//:json",
+        "@toml//:toml",
+        "@semver//:semver",
+        "@http//:http",
+        "@gzip//:gzip",
+    ],
+)

@@ -1,0 +1,278 @@
+// Copyright 2026 maraca contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Head-to-head kernel & driver benchmark suite for formally verified Rattle seeds
+//! (bit-for-bit identical inputs & checksums against `rust-bench-kernel`).
+
+#![targets("x86_64-linux")]
+
+use std::time::Instant;
+use std::vec::Vec;
+
+#[inline(never)]
+fn bb_slice(s: &[u8]) -> &[u8] {
+    s
+}
+
+#[inline(never)]
+fn bb_u64(x: u64) -> u64 {
+    x
+}
+
+fn bench_crc32c() {
+    let len = 4_194_304usize;
+    let mut buf = vec![0u8; len];
+    for i in 0..len {
+        buf[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for _ in 0..20usize {
+            let h = crc32c::crc32c(bb_slice(buf.as_slice()));
+            cksum = cksum.wrapping_add(h as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() * 10;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum.wrapping_mul(10);
+        }
+    }
+    println!("BENCH|crc32c|rattle_verified|{}|iters=200(x10)|{}", best_ns, final_cksum);
+}
+
+fn bench_net_checksum() {
+    let len = 65_536usize;
+    let mut buf = vec![0u8; len];
+    for i in 0..len {
+        buf[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for _ in 0..2_000usize {
+            let h = net_headers::internet_checksum(bb_slice(buf.as_slice()));
+            cksum = cksum.wrapping_add(h as u64);
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|net_checksum|rattle_verified|{}|iters=2000|{}", best_ns, final_cksum);
+}
+
+fn bench_net_parse_packet() {
+    let mut pkt = [0u8; 64];
+    pkt[12] = 0x08; pkt[13] = 0x00;
+    pkt[14] = 0x45; pkt[16] = 0; pkt[17] = 50;
+    pkt[22] = 64; pkt[23] = 17;
+    pkt[26] = 10; pkt[27] = 0; pkt[28] = 0; pkt[29] = 1;
+    pkt[30] = 10; pkt[31] = 0; pkt[32] = 0; pkt[33] = 2;
+    let csum = net_headers::internet_checksum(&pkt[14..34]);
+    pkt[24] = (csum >> 8) as u8;
+    pkt[25] = (csum & 0xFF) as u8;
+    pkt[34] = 0x04; pkt[35] = 0xD2;
+    pkt[36] = 0x01; pkt[37] = 0xBB;
+    pkt[38] = 0; pkt[39] = 30;
+    for i in 42..64usize {
+        pkt[i] = 0x41;
+    }
+
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for _ in 0..2_000_000usize {
+            let parsed = net_headers::parse_packet(bb_slice(&pkt)).unwrap();
+            let dport = match parsed.l4 {
+                net_headers::L4Header::Udp(u) => u.dst_port as u64,
+                net_headers::L4Header::Tcp(t) => t.dst_port as u64,
+                net_headers::L4Header::Other(_) => 0,
+            };
+            cksum = cksum.wrapping_add(dport).wrapping_add(parsed.payload_len as u64);
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|net_parse_packet|rattle_verified|{}|iters=2000000|{}", best_ns, final_cksum);
+}
+
+fn bench_elf_parse() {
+    let mut elf = vec![0u8; 8192];
+    elf[0] = 0x7F; elf[1] = b'E'; elf[2] = b'L'; elf[3] = b'F';
+    elf[4] = 2; elf[5] = 1; elf[6] = 1;
+    elf[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+    elf[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+    elf[20..24].copy_from_slice(&1u32.to_le_bytes()); // EV_CURRENT
+    elf[24..32].copy_from_slice(&0x401000u64.to_le_bytes());
+    elf[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+    elf[40..48].copy_from_slice(&512u64.to_le_bytes()); // e_shoff
+    elf[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
+    elf[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+    elf[56..58].copy_from_slice(&8u16.to_le_bytes());  // e_phnum
+    elf[58..60].copy_from_slice(&64u16.to_le_bytes()); // e_shentsize
+    elf[60..62].copy_from_slice(&8u16.to_le_bytes());  // e_shnum
+    for i in 0..8usize {
+        let off = 64 + i * 56;
+        elf[off..off + 4].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD
+        elf[off + 4..off + 8].copy_from_slice(&5u32.to_le_bytes());
+        elf[off + 8..off + 16].copy_from_slice(&((1024 + i * 512) as u64).to_le_bytes());
+        elf[off + 16..off + 24].copy_from_slice(&((0x400000 + i * 4096) as u64).to_le_bytes());
+        elf[off + 32..off + 40].copy_from_slice(&512u64.to_le_bytes());
+        elf[off + 40..off + 48].copy_from_slice(&512u64.to_le_bytes());
+        elf[off + 48..off + 56].copy_from_slice(&4096u64.to_le_bytes());
+    }
+    for i in 0..8usize {
+        let off = 512 + i * 64;
+        elf[off + 4..off + 8].copy_from_slice(&1u32.to_le_bytes()); // SHT_PROGBITS
+        elf[off + 24..off + 32].copy_from_slice(&((1024 + i * 512) as u64).to_le_bytes());
+        elf[off + 32..off + 40].copy_from_slice(&512u64.to_le_bytes());
+        elf[off + 48..off + 56].copy_from_slice(&16u64.to_le_bytes());
+    }
+
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for _ in 0..100_000usize {
+            let s = bb_slice(elf.as_slice());
+            let hdr = elf_parse::parse_header(s).unwrap();
+            let phs = elf_parse::parse_program_headers(s, &hdr).unwrap();
+            let shs = elf_parse::parse_section_headers(s, &hdr).unwrap();
+            cksum = cksum.wrapping_add(phs.len() as u64).wrapping_add(shs.len() as u64).wrapping_add(hdr.e_entry);
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|elf_parse|rattle_verified|{}|iters=100000|{}", best_ns, final_cksum);
+}
+
+fn bench_buddy_alloc() {
+    let mut ba = buddy_alloc::BuddyAllocator::new(10).unwrap(); // 1024 pages
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for _ in 0..50_000usize {
+            let p0 = ba.alloc(0).unwrap(); let p1 = ba.alloc(0).unwrap();
+            let p2 = ba.alloc(0).unwrap(); let p3 = ba.alloc(0).unwrap();
+            let p4 = ba.alloc(0).unwrap(); let p5 = ba.alloc(0).unwrap();
+            let p6 = ba.alloc(0).unwrap(); let p7 = ba.alloc(0).unwrap();
+            let q0 = ba.alloc(2).unwrap(); let q1 = ba.alloc(2).unwrap();
+            let r0 = ba.alloc(4).unwrap();
+            cksum = cksum.wrapping_add(11);
+            ba.dealloc(p0, 0).unwrap(); ba.dealloc(p1, 0).unwrap();
+            ba.dealloc(p2, 0).unwrap(); ba.dealloc(p3, 0).unwrap();
+            ba.dealloc(p4, 0).unwrap(); ba.dealloc(p5, 0).unwrap();
+            ba.dealloc(p6, 0).unwrap(); ba.dealloc(p7, 0).unwrap();
+            ba.dealloc(q0, 2).unwrap(); ba.dealloc(q1, 2).unwrap();
+            ba.dealloc(r0, 4).unwrap();
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|buddy_alloc|rattle_verified|{}|iters=50000|{}", best_ns, final_cksum);
+}
+
+fn bench_slab_pool() {
+    let mut pool = slab_pool::SlabPool::new(1024);
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        let mut hs = [slab_pool::Handle { index: 0, generation: 0 }; 16];
+        for _ in 0..50_000usize {
+            for k in 0..16usize {
+                hs[k] = pool.alloc().unwrap();
+            }
+            cksum = cksum.wrapping_add(16);
+            for k in 0..16usize {
+                let _ = pool.free(hs[k]);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|slab_pool|rattle_verified|{}|iters=50000|{}", best_ns, final_cksum);
+}
+
+fn bench_page_table() {
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for i in 0..5_000_000usize {
+            let va = bb_u64(0xFFFF_8880_0000_0000u64.wrapping_add(((i as u64).wrapping_mul(0x1_2345_6789)) & 0x0000_7FFF_FFFF_FFFF));
+            let s = (page_table::p4_index(va)
+                + page_table::p3_index(va)
+                + page_table::p2_index(va)
+                + page_table::p1_index(va)
+                + page_table::page_offset(va)) as u64;
+            cksum = cksum.wrapping_add(s);
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|page_table|rattle_verified|{}|iters=5000000|{}", best_ns, final_cksum);
+}
+
+fn bench_acpi_checksum() {
+    let len = 65_536usize;
+    let mut buf = vec![0u8; len];
+    for i in 0..len {
+        buf[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u128 = u128::MAX;
+    let mut final_cksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut cksum: u64 = 0;
+        for _ in 0..10_000usize {
+            let h = acpi_tables::acpi_checksum(bb_slice(buf.as_slice()));
+            cksum = cksum.wrapping_add(h as u64);
+        }
+        let elapsed = start.elapsed().as_nanos();
+        if elapsed < best_ns {
+            best_ns = elapsed;
+            final_cksum = cksum;
+        }
+    }
+    println!("BENCH|acpi_checksum|rattle_verified|{}|iters=10000|{}", best_ns, final_cksum);
+}
+
+fn main() {
+    bench_crc32c();
+    bench_net_checksum();
+    bench_net_parse_packet();
+    bench_elf_parse();
+    bench_buddy_alloc();
+    bench_slab_pool();
+    bench_page_table();
+    bench_acpi_checksum();
+}

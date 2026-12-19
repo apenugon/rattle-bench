@@ -1,0 +1,31 @@
+module(
+    name = "rattle_bench_kernel",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/home/akul/.maraca/toolchains/rattle-0.1.0-x86_64-linux",
+)
+
+bazel_dep(name = "crc32c", version = "0.1.0")
+local_path_override(module_name = "crc32c", path = "/home/akul/DevProjects/rattle-seeds/crc32c")
+
+bazel_dep(name = "net_headers", version = "0.1.0")
+local_path_override(module_name = "net_headers", path = "/home/akul/DevProjects/rattle-seeds/net_headers")
+
+bazel_dep(name = "elf_parse", version = "0.1.0")
+local_path_override(module_name = "elf_parse", path = "/home/akul/DevProjects/rattle-seeds/elf_parse")
+
+bazel_dep(name = "buddy_alloc", version = "0.1.0")
+local_path_override(module_name = "buddy_alloc", path = "/home/akul/DevProjects/rattle-seeds/buddy_alloc")
+
+bazel_dep(name = "slab_pool", version = "0.1.0")
+local_path_override(module_name = "slab_pool", path = "/home/akul/DevProjects/rattle-seeds/slab_pool")
+
+bazel_dep(name = "page_table", version = "0.1.0")
+local_path_override(module_name = "page_table", path = "/home/akul/DevProjects/rattle-seeds/page_table")
+
+bazel_dep(name = "acpi_tables", version = "0.1.0")
+local_path_override(module_name = "acpi_tables", path = "/home/akul/DevProjects/rattle-seeds/acpi_tables")

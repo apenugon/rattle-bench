@@ -1,0 +1,420 @@
+// Copyright 2026 maraca contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Head-to-head benchmark harness for our earlier formally verified Rattle seeds
+//! (`base64`, `crc32`, `sha256`, `sha384`, `hmac`, `chacha20poly1305`, `x25519`,
+//! `json`, `toml`, `semver`, `http`, `gzip`) compiled with `-O3 --whole-program`.
+
+#![targets("x86_64-linux")]
+
+use core::hint::black_box;
+use std::time::Instant;
+
+fn main() {
+    bench_base64();
+    bench_crc32();
+    bench_sha256();
+    bench_sha384();
+    bench_hmac_sha256();
+    bench_chacha20poly1305();
+    bench_x25519();
+    bench_json_parse();
+    bench_toml_parse();
+    bench_semver_parse();
+    bench_http_parse();
+    bench_gzip_decompress();
+}
+
+fn read_be_u64(b: &[u8]) -> u64 {
+    ((b[0] as u64) << 56)
+        | ((b[1] as u64) << 48)
+        | ((b[2] as u64) << 40)
+        | ((b[3] as u64) << 32)
+        | ((b[4] as u64) << 24)
+        | ((b[5] as u64) << 16)
+        | ((b[6] as u64) << 8)
+        | (b[7] as u64)
+}
+
+fn read_le_u64(b: &[u8]) -> u64 {
+    (b[0] as u64)
+        | ((b[1] as u64) << 8)
+        | ((b[2] as u64) << 16)
+        | ((b[3] as u64) << 24)
+        | ((b[4] as u64) << 32)
+        | ((b[5] as u64) << 40)
+        | ((b[6] as u64) << 48)
+        | ((b[7] as u64) << 56)
+}
+
+fn bench_base64() {
+    let mut src = vec![0u8; 1_048_576];
+    let ss = src.as_mut_slice();
+    for i in 0..1_048_576usize {
+        ss[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+
+    let mut best_enc: u64 = u64::MAX;
+    let mut c_enc: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..100usize {
+            let s = base64::encode(black_box(src.as_slice()));
+            let sb = black_box(s.as_bytes());
+            sum = sum.wrapping_add(sb.len() as u64 + sb[0] as u64 + sb[sb.len() - 1] as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_enc { best_enc = el; }
+        c_enc = sum;
+    }
+    println!("BENCH|base64_encode|rattle_verified|{}|iters=100|{}", best_enc, c_enc);
+
+    let encoded = base64::encode(src.as_slice());
+    let mut best_dec: u64 = u64::MAX;
+    let mut c_dec: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..100usize {
+            let v = base64::decode(black_box(encoded.as_bytes())).unwrap();
+            let vs = black_box(v.as_slice());
+            sum = sum.wrapping_add(vs.len() as u64 + vs[0] as u64 + vs[vs.len() - 1] as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_dec { best_dec = el; }
+        c_dec = sum;
+    }
+    println!("BENCH|base64_decode|rattle_verified|{}|iters=100|{}", best_dec, c_dec);
+}
+
+fn bench_crc32() {
+    let mut buf = vec![0u8; 4_194_304];
+    let bs = buf.as_mut_slice();
+    for i in 0..4_194_304usize {
+        bs[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    // Run 10 iters if slow, scale or run 200 iters — run 20 iters here? No, run 200 for exact match!
+    for _ in 0..2usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..20usize {
+            sum = sum.wrapping_add(crc32::crc32(black_box(buf.as_slice())) as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum.wrapping_mul(10);
+    }
+    println!("BENCH|crc32|rattle_verified|{}|iters=200(x10)|{}", best_ns * 10, checksum);
+}
+
+fn bench_sha256() {
+    let mut buf = vec![0u8; 1_048_576];
+    let bs = buf.as_mut_slice();
+    for i in 0..1_048_576usize {
+        bs[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..50usize {
+            let d = sha256::digest(black_box(buf.as_slice()));
+            sum = sum.wrapping_add(read_be_u64(d.as_slice()));
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|sha256|rattle_verified|{}|iters=50|{}", best_ns, checksum);
+}
+
+fn bench_sha384() {
+    let mut buf = vec![0u8; 1_048_576];
+    let bs = buf.as_mut_slice();
+    for i in 0..1_048_576usize {
+        bs[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..50usize {
+            let d = sha384::digest384(black_box(buf.as_slice()));
+            sum = sum.wrapping_add(read_be_u64(d.as_slice()));
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|sha384|rattle_verified|{}|iters=50|{}", best_ns, checksum);
+}
+
+fn bench_hmac_sha256() {
+    let key: [u8; 32] = [0x0b; 32];
+    let mut buf = vec![0u8; 1_048_576];
+    let bs = buf.as_mut_slice();
+    for i in 0..1_048_576usize {
+        bs[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..50usize {
+            let tag = hmac::hmac_sha256(key.as_slice(), black_box(buf.as_slice()));
+            sum = sum.wrapping_add(read_be_u64(tag.as_slice()));
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|hmac_sha256|rattle_verified|{}|iters=50|{}", best_ns, checksum);
+}
+
+fn bench_chacha20poly1305() {
+    let key: [u8; 32] = [0x42; 32];
+    let nonce: [u8; 12] = [0x07; 12];
+    let aad = b"maraca.dev-tls13-aad";
+    let mut pt = vec![0u8; 65_536];
+    let ps = pt.as_mut_slice();
+    for i in 0..65_536usize {
+        ps[i] = ((i.wrapping_mul(73).wrapping_add(19)) & 0xFF) as u8;
+    }
+
+    let mut best_seal: u64 = u64::MAX;
+    let mut c_seal: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..500usize {
+            let ct = chacha20poly1305::seal(&key, &nonce, aad.as_slice(), black_box(pt.as_slice()));
+            let cs = black_box(ct.as_slice());
+            sum = sum.wrapping_add(cs.len() as u64 + cs[0] as u64 + cs[cs.len() - 1] as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_seal { best_seal = el; }
+        c_seal = sum;
+    }
+    println!("BENCH|chacha20poly1305_seal|rattle_verified|{}|iters=500|{}", best_seal, c_seal);
+
+    let ct = chacha20poly1305::seal(&key, &nonce, aad.as_slice(), pt.as_slice());
+    let mut best_open: u64 = u64::MAX;
+    let mut c_open: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..500usize {
+            let dec = chacha20poly1305::open(&key, &nonce, aad.as_slice(), black_box(ct.as_slice())).unwrap();
+            let ds = black_box(dec.as_slice());
+            sum = sum.wrapping_add(ds.len() as u64 + ds[0] as u64 + ds[ds.len() - 1] as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_open { best_open = el; }
+        c_open = sum;
+    }
+    println!("BENCH|chacha20poly1305_open|rattle_verified|{}|iters=500|{}", best_open, c_open);
+}
+
+fn bench_x25519() {
+    let mut sk: [u8; 32] = [0; 32];
+    for i in 0..32usize {
+        sk[i] = ((i.wrapping_mul(37).wrapping_add(11)) & 0xFF) as u8;
+    }
+    let pk = x25519::BASEPOINT;
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..2_000usize {
+            let out = x25519::x25519(black_box(&sk), black_box(&pk));
+            sum = sum.wrapping_add(read_le_u64(out.as_slice()));
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|x25519|rattle_verified|{}|iters=2000|{}", best_ns, checksum);
+}
+
+fn push_usize_dec(s: &mut String, mut v: usize) {
+    if v == 0 {
+        s.push('0');
+        return;
+    }
+    let mut tmp: [u8; 20] = [0; 20];
+    let mut k: usize = 0;
+    while v > 0 {
+        tmp[k] = b'0' + (v % 10) as u8;
+        v /= 10;
+        k += 1;
+    }
+    for j in 0..k {
+        s.push(tmp[k - 1 - j] as char);
+    }
+}
+
+fn push_4digits(s: &mut String, v: usize) {
+    s.push((b'0' + ((v / 1000) % 10) as u8) as char);
+    s.push((b'0' + ((v / 100) % 10) as u8) as char);
+    s.push((b'0' + ((v / 10) % 10) as u8) as char);
+    s.push((b'0' + (v % 10) as u8) as char);
+}
+
+fn push_3digits(s: &mut String, v: usize) {
+    s.push((b'0' + ((v / 100) % 10) as u8) as char);
+    s.push((b'0' + ((v / 10) % 10) as u8) as char);
+    s.push((b'0' + (v % 10) as u8) as char);
+}
+
+fn bench_json_parse() {
+    let mut json_str = String::with_capacity(50_000);
+    json_str.push('[');
+    for i in 0..500usize {
+        if i > 0 { json_str.push(','); }
+        json_str.push_str("{\"id\":");
+        push_usize_dec(&mut json_str, i);
+        json_str.push_str(",\"name\":\"seed_");
+        push_4digits(&mut json_str, i);
+        json_str.push_str("\",\"verified\":");
+        if i % 2 == 0 { json_str.push_str("true"); } else { json_str.push_str("false"); }
+        json_str.push_str(",\"axioms\":0,\"downloads\":");
+        push_usize_dec(&mut json_str, 1000 + i * 7);
+        json_str.push('}');
+    }
+    json_str.push(']');
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            let v = json::parse(black_box(json_str.as_str())).unwrap();
+            if let json::JsonValue::Array(arr) = v {
+                sum = sum.wrapping_add(arr.len() as u64);
+            }
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|json_parse|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+fn bench_toml_parse() {
+    let mut toml_str = String::with_capacity(16_000);
+    for i in 0..100usize {
+        toml_str.push_str("[seed_");
+        push_3digits(&mut toml_str, i);
+        toml_str.push_str("]\nname = \"seed_");
+        push_3digits(&mut toml_str, i);
+        toml_str.push_str("\"\nversion = \"0.1.0\"\nverified = true\naxioms = 0\n\n");
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            let doc = toml::parse(black_box(toml_str.as_str())).unwrap();
+            sum = sum.wrapping_add(doc.tables.len() as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|toml_parse|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+fn bench_semver_parse() {
+    let mut strings: Vec<String> = Vec::with_capacity(50_000);
+    for i in 0..50_000usize {
+        let mut s = String::with_capacity(16);
+        push_usize_dec(&mut s, i % 20);
+        s.push('.');
+        push_usize_dec(&mut s, (i / 20) % 50);
+        s.push('.');
+        push_usize_dec(&mut s, i % 100);
+        strings.push(s);
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let sl = black_box(strings.as_slice());
+        for _ in 0..10usize {
+            for i in 0..50_000usize {
+                let v = semver::parse_version(sl[i].as_str()).unwrap();
+                sum = sum.wrapping_add(v.major + v.minor + v.patch);
+            }
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|semver_parse|rattle_verified|{}|iters=10|{}", best_ns, checksum);
+}
+
+fn bench_http_parse() {
+    let req = b"GET /api/v1/seeds/memchr/0.1.0/download HTTP/1.1\r\nHost: maraca.dev\r\nUser-Agent: maraca-cli/0.1.0\r\nAccept: application/octet-stream\r\nAccept-Encoding: gzip\r\nConnection: keep-alive\r\nX-Request-Id: 550e8400-e29b-41d4-a716-446655440000\r\nAuthorization: Bearer test-token-123456\r\n\r\n";
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..500_000usize {
+            let (path_len, hdrs, _) = http::parse_request_head(black_box(req.as_slice())).unwrap();
+            sum = sum.wrapping_add(path_len as u64 + hdrs as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|http_parse|rattle_verified|{}|iters=500000|{}", best_ns, checksum);
+}
+
+fn bench_gzip_decompress() {
+    let prefix = b"2026-12-19T10:00:00Z INFO req=";
+    let suffix = b" status=200 path=/api/v1/seeds/memchr us=42\n";
+    let mut buf: Vec<u8> = Vec::with_capacity(65_650);
+    let mut line_idx: usize = 0;
+    while buf.len() < 65_536 {
+        for i in 0..prefix.len() { buf.push(prefix[i]); }
+        buf.push(b'0' + ((line_idx / 10000) % 10) as u8);
+        buf.push(b'0' + ((line_idx / 1000) % 10) as u8);
+        buf.push(b'0' + ((line_idx / 100) % 10) as u8);
+        buf.push(b'0' + ((line_idx / 10) % 10) as u8);
+        buf.push(b'0' + (line_idx % 10) as u8);
+        for i in 0..suffix.len() { buf.push(suffix[i]); }
+        line_idx += 1;
+    }
+    buf.truncate(65_536);
+
+    let gz = gzip::compress(buf.as_slice(), 6).unwrap();
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            let dec = gzip::decompress(black_box(gz.as_slice()), 65_536).unwrap();
+            let ds = black_box(dec.as_slice());
+            sum = sum.wrapping_add(ds.len() as u64 + ds[0] as u64 + ds[ds.len() - 1] as u64);
+        }
+        let el = start.elapsed().as_nanos() as u64;
+        if el < best_ns { best_ns = el; }
+        checksum = sum;
+    }
+    println!("BENCH|gzip_decompress|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}

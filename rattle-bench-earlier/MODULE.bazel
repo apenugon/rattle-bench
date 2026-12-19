@@ -1,0 +1,79 @@
+module(
+    name = "rattle_bench_earlier",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/home/akul/.maraca/toolchains/rattle-0.1.0-x86_64-linux",
+)
+
+bazel_dep(name = "base64", version = "0.3.0")
+local_path_override(module_name = "base64", path = "/home/akul/DevProjects/rattle-seeds/base64")
+
+bazel_dep(name = "crc32", version = "0.3.0")
+local_path_override(module_name = "crc32", path = "/home/akul/DevProjects/rattle-seeds/crc32")
+
+bazel_dep(name = "sha256", version = "0.3.0")
+local_path_override(module_name = "sha256", path = "/home/akul/DevProjects/rattle-seeds/sha256")
+
+bazel_dep(name = "sha384", version = "0.3.0")
+local_path_override(module_name = "sha384", path = "/home/akul/DevProjects/rattle-seeds/sha384")
+
+bazel_dep(name = "hmac", version = "0.3.0")
+local_path_override(module_name = "hmac", path = "/home/akul/DevProjects/rattle-seeds/hmac")
+
+bazel_dep(name = "chacha20poly1305", version = "0.2.0")
+local_path_override(module_name = "chacha20poly1305", path = "/home/akul/DevProjects/rattle-seeds/chacha20poly1305")
+
+bazel_dep(name = "x25519", version = "0.2.0")
+local_path_override(module_name = "x25519", path = "/home/akul/DevProjects/rattle-seeds/x25519")
+
+bazel_dep(name = "json", version = "0.2.0")
+local_path_override(module_name = "json", path = "/home/akul/DevProjects/rattle-seeds/json")
+
+bazel_dep(name = "toml", version = "0.2.0")
+local_path_override(module_name = "toml", path = "/home/akul/DevProjects/rattle-seeds/toml")
+
+bazel_dep(name = "semver", version = "0.2.0")
+local_path_override(module_name = "semver", path = "/home/akul/DevProjects/rattle-seeds/semver")
+
+bazel_dep(name = "http", version = "0.3.0")
+local_path_override(module_name = "http", path = "/home/akul/DevProjects/rattle-seeds/http")
+
+bazel_dep(name = "gzip", version = "0.2.0")
+local_path_override(module_name = "gzip", path = "/home/akul/DevProjects/rattle-seeds/gzip")
+
+bazel_dep(name = "tls13", version = "0.3.1")
+local_path_override(module_name = "tls13", path = "/home/akul/DevProjects/rattle-seeds/tls13")
+
+bazel_dep(name = "x509", version = "0.2.0")
+local_path_override(module_name = "x509", path = "/home/akul/DevProjects/rattle-seeds/x509")
+
+bazel_dep(name = "ecdsa", version = "0.3.0")
+local_path_override(module_name = "ecdsa", path = "/home/akul/DevProjects/rattle-seeds/ecdsa")
+
+bazel_dep(name = "blocks")
+local_path_override(module_name = "blocks", path = "/home/akul/.maraca/cache/seeds/blocks-0.1.0")
+
+bazel_dep(name = "bytes")
+local_path_override(module_name = "bytes", path = "/home/akul/.maraca/cache/seeds/bytes-0.1.0")
+
+bazel_dep(name = "codec")
+local_path_override(module_name = "codec", path = "/home/akul/.maraca/cache/seeds/codec-0.1.0")
+
+bazel_dep(name = "common")
+local_path_override(module_name = "common", path = "/home/akul/.maraca/cache/seeds/common-0.1.0")
+
+bazel_dep(name = "deflate")
+local_path_override(module_name = "deflate", path = "/home/akul/.maraca/cache/seeds/deflate-0.1.0")
+
+bazel_dep(name = "format")
+local_path_override(module_name = "format", path = "/home/akul/.maraca/cache/seeds/format-0.1.0")
+
+bazel_dep(name = "inflate")
+local_path_override(module_name = "inflate", path = "/home/akul/.maraca/cache/seeds/inflate-0.1.0")
+
+bazel_dep(name = "lemmas")
+local_path_override(module_name = "lemmas", path = "/home/akul/.maraca/cache/seeds/lemmas-0.1.0")
