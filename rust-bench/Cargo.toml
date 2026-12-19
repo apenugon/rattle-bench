@@ -1,0 +1,27 @@
+[package]
+name = "rust-bench"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+[dependencies]
+memchr = "2"
+bytecount = "0.6"
+hex = "0.4"
+faster-hex = "0.10"
+itoa = "1"
+atoi = "2"
+simdutf8 = "0.1"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+rustc-hash = "2"
+fnv = "1"
+uuid = "1"
+percent-encoding = "2"
+fixedbitset = "0.5"
+chrono = "0.4"
+fastrand = "2"
+lz4_flex = "0.11"

@@ -1,0 +1,52 @@
+module(
+    name = "rattle_bench",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/home/akul/.maraca/toolchains/rattle-0.1.0-x86_64-linux",
+)
+
+bazel_dep(name = "memchr", version = "0.1.0")
+local_path_override(module_name = "memchr", path = "/home/akul/DevProjects/rattle-seeds/memchr")
+
+bazel_dep(name = "hex", version = "0.1.0")
+local_path_override(module_name = "hex", path = "/home/akul/DevProjects/rattle-seeds/hex")
+
+bazel_dep(name = "itoa", version = "0.1.0")
+local_path_override(module_name = "itoa", path = "/home/akul/DevProjects/rattle-seeds/itoa")
+
+bazel_dep(name = "atoi", version = "0.1.0")
+local_path_override(module_name = "atoi", path = "/home/akul/DevProjects/rattle-seeds/atoi")
+
+bazel_dep(name = "utf8", version = "0.1.0")
+local_path_override(module_name = "utf8", path = "/home/akul/DevProjects/rattle-seeds/utf8")
+
+bazel_dep(name = "xxhash", version = "0.1.0")
+local_path_override(module_name = "xxhash", path = "/home/akul/DevProjects/rattle-seeds/xxhash")
+
+bazel_dep(name = "uuid", version = "0.1.0")
+local_path_override(module_name = "uuid", path = "/home/akul/DevProjects/rattle-seeds/uuid")
+
+bazel_dep(name = "percent_encoding", version = "0.1.0")
+local_path_override(module_name = "percent_encoding", path = "/home/akul/DevProjects/rattle-seeds/percent_encoding")
+
+bazel_dep(name = "bitset", version = "0.1.0")
+local_path_override(module_name = "bitset", path = "/home/akul/DevProjects/rattle-seeds/bitset")
+
+bazel_dep(name = "civil_time", version = "0.1.0")
+local_path_override(module_name = "civil_time", path = "/home/akul/DevProjects/rattle-seeds/civil_time")
+
+bazel_dep(name = "radix_sort", version = "0.1.0")
+local_path_override(module_name = "radix_sort", path = "/home/akul/DevProjects/rattle-seeds/radix_sort")
+
+bazel_dep(name = "fastrand", version = "0.1.0")
+local_path_override(module_name = "fastrand", path = "/home/akul/DevProjects/rattle-seeds/fastrand")
+
+bazel_dep(name = "ringbuf", version = "0.1.0")
+local_path_override(module_name = "ringbuf", path = "/home/akul/DevProjects/rattle-seeds/ringbuf")
+
+bazel_dep(name = "lz4", version = "0.1.0")
+local_path_override(module_name = "lz4", path = "/home/akul/DevProjects/rattle-seeds/lz4")

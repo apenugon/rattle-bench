@@ -1,0 +1,580 @@
+// Copyright 2026 maraca contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Head-to-head benchmark harness for 14 formally verified Rattle primitive seeds
+//! compiled with `-O3 --whole-program` (`o3 = True, whole_program = True, fallback = False`).
+//! Generates bit-for-bit identical inputs and verifies matching checksums against `rust-bench`.
+
+#![targets("x86_64-linux")]
+
+use core::hint::black_box;
+use std::time::Instant;
+
+fn main() {
+    bench_memchr();
+    bench_count_byte();
+    bench_hex_encode();
+    bench_hex_decode();
+    bench_itoa_u64();
+    bench_atoi_u64();
+    bench_utf8_validate();
+    bench_xxh64();
+    bench_uuid_format();
+    bench_uuid_parse();
+    bench_percent_encode();
+    bench_bitset_ops();
+    bench_civil_time();
+    bench_radix_sort_u64();
+    bench_fastrand_u64();
+    bench_lz4_roundtrip();
+}
+
+// 1. memchr
+fn bench_memchr() {
+    let mut buf = vec![0u8; 4_194_304];
+    let s = buf.as_mut_slice();
+    for i in 0..4_194_304usize {
+        s[i] = ((i.wrapping_mul(31).wrapping_add(17)) % 250) as u8;
+    }
+    s[4_194_303] = 0xFF;
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            if let Some(idx) = memchr::memchr(0xFF, black_box(buf.as_slice())) {
+                sum = sum.wrapping_add(idx as u64);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = sum;
+    }
+    println!("BENCH|memchr|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+// 2. count_byte
+fn bench_count_byte() {
+    let mut buf = vec![0u8; 4_194_304];
+    let s = buf.as_mut_slice();
+    for i in 0..4_194_304usize {
+        s[i] = if (i & 15) == 3 { b'a' } else { b'x' };
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            sum = sum.wrapping_add(memchr::count_byte(b'a', black_box(buf.as_slice())) as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = sum;
+    }
+    println!("BENCH|count_byte|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+// 3. hex_encode
+fn bench_hex_encode() {
+    let mut src = vec![0u8; 1_048_576];
+    let ss = src.as_mut_slice();
+    for i in 0..1_048_576usize {
+        ss[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut dst = vec![0u8; 2_097_152];
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            let _ = hex::encode_to_slice(black_box(src.as_slice()), dst.as_mut_slice()).unwrap();
+            let ds = black_box(dst.as_slice());
+            sum = sum.wrapping_add(ds[0] as u64 + ds[1_048_576] as u64 + ds[2_097_151] as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = sum;
+    }
+    println!("BENCH|hex_encode|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+// 4. hex_decode
+fn bench_hex_decode() {
+    let mut src = vec![0u8; 1_048_576];
+    let ss = src.as_mut_slice();
+    for i in 0..1_048_576usize {
+        ss[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+    let mut encoded = vec![0u8; 2_097_152];
+    let _ = hex::encode_to_slice(src.as_slice(), encoded.as_mut_slice()).unwrap();
+    let mut out = vec![0u8; 1_048_576];
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            let _ = hex::decode_to_slice(black_box(encoded.as_slice()), out.as_mut_slice()).unwrap();
+            let os = black_box(out.as_slice());
+            sum = sum.wrapping_add(os[0] as u64 + os[500_000] as u64 + os[1_048_575] as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = sum;
+    }
+    println!("BENCH|hex_decode|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+// 5. itoa_u64
+fn bench_itoa_u64() {
+    let mut x: u64 = 0x1234_5678_9abc_def0;
+    let mut nums = vec![0u64; 200_000];
+    let ns = nums.as_mut_slice();
+    for i in 0..200_000usize {
+        ns[i] = x;
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let mut buf: [u8; 20] = [0; 20];
+        for _ in 0..10usize {
+            let slice = black_box(nums.as_slice());
+            for i in 0..200_000usize {
+                let start_idx = itoa::format_u64_buf(slice[i], &mut buf);
+                let len = 20 - start_idx;
+                let last = buf[19];
+                sum = sum.wrapping_add(len as u64 + last as u64);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = sum;
+    }
+    println!("BENCH|itoa_u64|rattle_verified|{}|iters=10|{}", best_ns, checksum);
+}
+
+// 6. atoi_u64
+fn bench_atoi_u64() {
+    let mut x: u64 = 0x1234_5678_9abc_def0;
+    let mut strings: Vec<u8> = Vec::with_capacity(4_200_000);
+    let mut starts = vec![0usize; 200_000];
+    let mut ends = vec![0usize; 200_000];
+    let mut buf: [u8; 20] = [0; 20];
+    for i in 0..200_000usize {
+        let s_idx = itoa::format_u64_buf(x, &mut buf);
+        let st = strings.len();
+        for j in s_idx..20usize {
+            strings.push(buf[j]);
+        }
+        starts[i] = st;
+        ends[i] = strings.len();
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let sb = black_box(strings.as_slice());
+        let st_s = black_box(starts.as_slice());
+        let en_s = black_box(ends.as_slice());
+        for _ in 0..10usize {
+            for i in 0..200_000usize {
+                let s0 = st_s[i];
+                let e0 = en_s[i];
+                let part = sb.split_at(e0).0.split_at(s0).1;
+                let v = atoi::parse_u64(part).unwrap();
+                sum = sum.wrapping_add(v);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = sum;
+    }
+    println!("BENCH|atoi_u64|rattle_verified|{}|iters=10|{}", best_ns, checksum);
+}
+
+// 7. utf8_validate
+fn bench_utf8_validate() {
+    let mut buf = vec![0u8; 4_194_304];
+    let s = buf.as_mut_slice();
+    for i in 0..4_194_304usize {
+        s[i] = 32 + ((i.wrapping_mul(29).wrapping_add(5)) % 95) as u8;
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut count: u64 = 0;
+        for _ in 0..200usize {
+            if utf8::is_valid_utf8(black_box(buf.as_slice())) {
+                count = count.wrapping_add(1);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns {
+            best_ns = elapsed;
+        }
+        checksum = count;
+    }
+    println!("BENCH|utf8_validate|rattle_verified|{}|iters=200|{}", best_ns, checksum);
+}
+
+// 8. xxh64 + fxhash64 + fnv1a_64
+fn bench_xxh64() {
+    let mut buf = vec![0u8; 4_194_304];
+    let s = buf.as_mut_slice();
+    for i in 0..4_194_304usize {
+        s[i] = ((i.wrapping_mul(131).wrapping_add(7)) & 0xFF) as u8;
+    }
+
+    let mut best_xxh: u64 = u64::MAX;
+    let mut c_xxh: u64 = 0;
+    let mut best_fxh: u64 = u64::MAX;
+    let mut c_fxh: u64 = 0;
+    let mut best_fnv: u64 = u64::MAX;
+    let mut c_fnv: u64 = 0;
+
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            sum = sum.wrapping_add(xxhash::xxh64(black_box(buf.as_slice()), 0));
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_xxh { best_xxh = elapsed; }
+        c_xxh = sum;
+
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            sum = sum.wrapping_add(xxhash::fxhash64(black_box(buf.as_slice())));
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_fxh { best_fxh = elapsed; }
+        c_fxh = sum;
+
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            sum = sum.wrapping_add(xxhash::fnv1a_64(black_box(buf.as_slice())));
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_fnv { best_fnv = elapsed; }
+        c_fnv = sum;
+    }
+    println!("BENCH|xxh64|rattle_xxh64|{}|iters=200|{}", best_xxh, c_xxh);
+    println!("BENCH|xxh64|rattle_fxhash64|{}|iters=200|{}", best_fxh, c_fxh);
+    println!("BENCH|xxh64|rattle_fnv1a_64|{}|iters=200|{}", best_fnv, c_fnv);
+}
+
+// 9. uuid_format
+fn bench_uuid_format() {
+    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut uuids: Vec<uuid::Uuid> = Vec::with_capacity(200_000);
+    for _ in 0..200_000usize {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let hi = x;
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let lo = x;
+        let b: [u8; 16] = [
+            (lo & 0xff) as u8, ((lo >> 8) & 0xff) as u8, ((lo >> 16) & 0xff) as u8, ((lo >> 24) & 0xff) as u8,
+            ((lo >> 32) & 0xff) as u8, ((lo >> 40) & 0xff) as u8, ((lo >> 48) & 0xff) as u8, ((lo >> 56) & 0xff) as u8,
+            (hi & 0xff) as u8, ((hi >> 8) & 0xff) as u8, ((hi >> 16) & 0xff) as u8, ((hi >> 24) & 0xff) as u8,
+            ((hi >> 32) & 0xff) as u8, ((hi >> 40) & 0xff) as u8, ((hi >> 48) & 0xff) as u8, ((hi >> 56) & 0xff) as u8,
+        ];
+        uuids.push(uuid::Uuid::from_bytes(b));
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let us = black_box(uuids.as_slice());
+        for _ in 0..10usize {
+            for i in 0..200_000usize {
+                let out = black_box(us[i].format_hyphenated());
+                sum = sum.wrapping_add(out[0] as u64 + out[8] as u64 + out[35] as u64);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = sum;
+    }
+    println!("BENCH|uuid_format|rattle_verified|{}|iters=10|{}", best_ns, checksum);
+}
+
+// 10. uuid_parse
+fn bench_uuid_parse() {
+    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut flat: Vec<u8> = Vec::with_capacity(200_000 * 36);
+    for _ in 0..200_000usize {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let hi = x;
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let lo = x;
+        let b: [u8; 16] = [
+            (lo & 0xff) as u8, ((lo >> 8) & 0xff) as u8, ((lo >> 16) & 0xff) as u8, ((lo >> 24) & 0xff) as u8,
+            ((lo >> 32) & 0xff) as u8, ((lo >> 40) & 0xff) as u8, ((lo >> 48) & 0xff) as u8, ((lo >> 56) & 0xff) as u8,
+            (hi & 0xff) as u8, ((hi >> 8) & 0xff) as u8, ((hi >> 16) & 0xff) as u8, ((hi >> 24) & 0xff) as u8,
+            ((hi >> 32) & 0xff) as u8, ((hi >> 40) & 0xff) as u8, ((hi >> 48) & 0xff) as u8, ((hi >> 56) & 0xff) as u8,
+        ];
+        let fmt = uuid::Uuid::from_bytes(b).format_hyphenated();
+        for j in 0..36usize {
+            flat.push(fmt[j]);
+        }
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let fs = black_box(flat.as_slice());
+        for _ in 0..10usize {
+            for i in 0..200_000usize {
+                let off = i * 36;
+                let s = fs.split_at(off + 36).0.split_at(off).1;
+                let u = uuid::Uuid::parse(s).unwrap();
+                sum = sum.wrapping_add(u.bytes[0] as u64 + u.bytes[15] as u64);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = sum;
+    }
+    println!("BENCH|uuid_parse|rattle_verified|{}|iters=10|{}", best_ns, checksum);
+}
+
+// 11. percent_encode
+fn bench_percent_encode() {
+    let mut buf = vec![0u8; 1_048_576];
+    let s = buf.as_mut_slice();
+    for i in 0..1_048_576usize {
+        let m = i % 25;
+        s[i] = if m == 0 {
+            b' '
+        } else if m == 13 {
+            b'/'
+        } else {
+            b'a' + (i % 26) as u8
+        };
+    }
+    let mut dst = vec![0u8; 3_145_728];
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..100usize {
+            let n = percent_encoding::encode_into(black_box(buf.as_slice()), dst.as_mut_slice());
+            let ds = black_box(dst.as_slice());
+            sum = sum.wrapping_add(n as u64 + ds[0] as u64 + ds[n - 1] as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = sum;
+    }
+    println!("BENCH|percent_encode|rattle_verified|{}|iters=100|{}", best_ns, checksum);
+}
+
+// 12. bitset_ops
+fn bench_bitset_ops() {
+    let mut a = bitset::BitSet::new(262_144);
+    let mut b = bitset::BitSet::new(262_144);
+    for i in 0..262_144usize {
+        if ((i.wrapping_mul(7) + 3) % 5) == 0 {
+            a.set(i);
+        }
+        if ((i.wrapping_mul(11) + 1) % 7) == 0 {
+            b.set(i);
+        }
+    }
+    let mut tmp = bitset::BitSet::new(262_144);
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..5_000usize {
+            tmp.copy_from(black_box(&a));
+            tmp.union_with(black_box(&b));
+            tmp.intersect_with(black_box(&a));
+            sum = sum.wrapping_add(tmp.count_ones() as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = sum;
+    }
+    println!("BENCH|bitset_ops|rattle_verified|{}|iters=5000|{}", best_ns, checksum);
+}
+
+// 13. civil_time
+fn bench_civil_time() {
+    let mut timestamps = vec![0i64; 500_000];
+    let ts_s = timestamps.as_mut_slice();
+    for i in 0..500_000usize {
+        ts_s[i] = (i as i64) * 4000;
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let sl = black_box(timestamps.as_slice());
+        for _ in 0..10usize {
+            for i in 0..500_000usize {
+                let dt = civil_time::from_unix_timestamp(sl[i]);
+                let rt = civil_time::to_unix_timestamp(dt);
+                let acc = (dt.year as i64)
+                    + (dt.month as i64)
+                    + (dt.day as i64)
+                    + (dt.hour as i64)
+                    + (dt.minute as i64)
+                    + (dt.second as i64)
+                    + rt;
+                sum = sum.wrapping_add(acc as u64);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = sum;
+    }
+    println!("BENCH|civil_time|rattle_verified|{}|iters=10|{}", best_ns, checksum);
+}
+
+// 14. radix_sort_u64
+fn bench_radix_sort_u64() {
+    let mut x: u64 = 0xdead_beef_cafe_babe;
+    let mut base = vec![0u64; 250_000];
+    let bs = base.as_mut_slice();
+    for i in 0..250_000usize {
+        bs[i] = x;
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    }
+
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..20usize {
+            let mut v = vec![0u64; 250_000];
+            v.as_mut_slice().copy_from_slice(black_box(base.as_slice()));
+            radix_sort::sort_u64(v.as_mut_slice());
+            sum = sum.wrapping_add(v[0] ^ v[125_000] ^ v[249_999]);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = sum;
+    }
+    println!("BENCH|radix_sort_u64|rattle_verified|{}|iters=20|{}", best_ns, checksum);
+}
+
+// 15. fastrand_u64
+fn bench_fastrand_u64() {
+    let mut best_ns: u64 = u64::MAX;
+    let mut checksum: u64 = 0;
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut xor_val: u64 = 0;
+        for _ in 0..5usize {
+            let mut rng = fastrand::Rng::with_seed(black_box(0x1234_5678_9abc_def0));
+            for _ in 0..10_000_000usize {
+                xor_val ^= rng.next_u64();
+            }
+            for _ in 0..10_000_000usize {
+                xor_val ^= rng.next_u64_bounded(1000);
+            }
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_ns { best_ns = elapsed; }
+        checksum = xor_val;
+    }
+    println!("BENCH|fastrand_u64|rattle_verified|{}|iters=5|{}", best_ns, checksum);
+}
+
+// 16. lz4_roundtrip
+fn bench_lz4_roundtrip() {
+    let prefix = b"2026-12-19T10:00:00Z INFO req=";
+    let suffix = b" status=200 path=/api/v1/seeds/memchr us=42\n";
+    let mut buf: Vec<u8> = Vec::with_capacity(262_250);
+    let mut line_idx: usize = 0;
+    while buf.len() < 262_144 {
+        for i in 0..prefix.len() { buf.push(prefix[i]); }
+        buf.push(b'0' + ((line_idx / 10000) % 10) as u8);
+        buf.push(b'0' + ((line_idx / 1000) % 10) as u8);
+        buf.push(b'0' + ((line_idx / 100) % 10) as u8);
+        buf.push(b'0' + ((line_idx / 10) % 10) as u8);
+        buf.push(b'0' + (line_idx % 10) as u8);
+        for i in 0..suffix.len() { buf.push(suffix[i]); }
+        line_idx += 1;
+    }
+    buf.truncate(262_144);
+
+    let mut compressed = vec![0u8; 524_288];
+    let mut decompressed = vec![0u8; 262_144];
+    let precomp_len = lz4::compress_block_into(buf.as_slice(), compressed.as_mut_slice()).unwrap();
+    let mut precomp = vec![0u8; precomp_len];
+    precomp.as_mut_slice().copy_from_slice(compressed.as_slice().split_at(precomp_len).0);
+
+    let mut best_comp: u64 = u64::MAX;
+    let mut c_comp: u64 = 0;
+    let mut best_dec: u64 = u64::MAX;
+    let mut c_dec: u64 = 0;
+
+    for _ in 0..5usize {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for _ in 0..200usize {
+            let n = lz4::compress_block_into(black_box(buf.as_slice()), compressed.as_mut_slice()).unwrap();
+            sum = sum.wrapping_add(n as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_comp { best_comp = elapsed; }
+        c_comp = sum;
+
+        let start = Instant::now();
+        let mut dsum: u64 = 0;
+        for _ in 0..200usize {
+            let n = lz4::decompress_block_into(black_box(precomp.as_slice()), decompressed.as_mut_slice()).unwrap();
+            let ds = black_box(decompressed.as_slice());
+            dsum = dsum.wrapping_add(n as u64 + ds[0] as u64 + ds[262_143] as u64);
+        }
+        let elapsed = start.elapsed().as_nanos() as u64;
+        if elapsed < best_dec { best_dec = elapsed; }
+        c_dec = dsum;
+    }
+    assert_eq!(decompressed.as_slice(), buf.as_slice());
+    println!("BENCH|lz4_roundtrip|rattle_compress|{}|iters=200|{}", best_comp, c_comp);
+    println!("BENCH|lz4_roundtrip|rattle_decompress|{}|iters=200|{}", best_dec, c_dec);
+}
